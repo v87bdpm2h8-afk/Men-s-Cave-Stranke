@@ -86,6 +86,13 @@
   .stat.share .val{color:var(--steel)}
   .stat.count .val{color:var(--ink)}
   @media(max-width:520px){.stat .val{font-size:24px}}
+  .till-split{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)}
+  .till-split .ps .lab{font-family:Oswald,sans-serif;letter-spacing:.14em;text-transform:uppercase;font-size:10px;color:var(--faint);margin-bottom:3px}
+  .till-split .ps .v{font-family:Oswald,sans-serif;font-weight:600;font-size:19px;line-height:1;font-variant-numeric:tabular-nums}
+  .till-split .ps .v.cash{color:var(--green)}
+  .till-split .ps .v.card{color:var(--steel)}
+  .till-split .ps .v.bon{color:var(--brass-bright)}
+  .till-split .ps .v.unk{color:var(--muted)}
 
   /* ---------- Forms ---------- */
   .field{margin-bottom:12px}
@@ -132,6 +139,9 @@
   .badge.ret{background:rgba(130,172,116,.15);color:var(--green)}
   .badge.new{background:rgba(143,176,186,.14);color:var(--steel)}
   .badge.prod{background:rgba(205,160,90,.12);color:var(--brass)}
+  .badge.pay-cash{background:rgba(130,172,116,.15);color:var(--green)}
+  .badge.pay-card{background:rgba(143,176,186,.14);color:var(--steel)}
+  .badge.pay-bon{background:rgba(205,160,90,.14);color:var(--brass)}
   .empty{text-align:center;color:var(--faint);padding:26px 10px;font-size:14px}
 
   /* mini bars */
@@ -187,6 +197,7 @@
         <div class="stat share"><div class="lab">Moj delež</div><div class="val" id="dayShare">0,00 €</div></div>
         <div class="stat count"><div class="lab">Strank</div><div class="val" id="dayCount">0</div></div>
       </div>
+      <div class="till-split" id="daySplit"></div>
     </div>
 
     <div class="card" style="margin-top:16px">
@@ -211,9 +222,19 @@
           <input type="text" id="sharePreview" disabled style="color:var(--steel)">
         </div>
       </div>
-      <div class="field">
-        <label>Opomba (neobvezno)</label>
-        <input type="text" id="noteInp" placeholder="npr. prišel prek priporočila">
+      <div class="grid2">
+        <div class="field">
+          <label>Plačilo</label>
+          <select id="paySel">
+            <option value="gotovina">Gotovina</option>
+            <option value="kartica">Kartica</option>
+            <option value="bon">Bon</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Opomba (neobvezno)</label>
+          <input type="text" id="noteInp" placeholder="npr. prišel prek priporočila">
+        </div>
       </div>
       <div class="row-flex">
         <button class="btn primary" id="saveBtn" style="flex:1">Dodaj vnos</button>
@@ -260,6 +281,10 @@
       </div>
     </div>
     <div class="card">
+      <h2>Po plačilu</h2>
+      <div id="mByPay"></div>
+    </div>
+    <div class="card">
       <h2>Po dnevih</h2>
       <div class="tbl-scroll">
         <table id="mDayTable">
@@ -289,6 +314,10 @@
         <h2>Povprečja</h2>
         <div id="tAvg"></div>
       </div>
+    </div>
+    <div class="card">
+      <h2>Po plačilu</h2>
+      <div id="tByPay"></div>
     </div>
     <div class="card">
       <h2>Promet po mesecih</h2>
@@ -446,6 +475,49 @@ function todayISO(){
 }
 function normName(s){return (s||"").trim().replace(/\s+/g," ").toLowerCase()}
 
+/* ---------- plačilo ---------- */
+const PAY_LABEL={gotovina:"Gotovina",kartica:"Kartica",bon:"Bon"};
+const PAY_CLASS={gotovina:"cash",kartica:"card",bon:"bon"};
+function payKey(v){return (v && PAY_LABEL[v.placilo])?v.placilo:"neznano"}
+function payBreak(list){
+  const b={gotovina:0,kartica:0,bon:0,neznano:0};
+  list.forEach(v=>{ b[payKey(v)]+=v.cena; });
+  return b;
+}
+function payBadge(v){
+  const k=v.placilo;
+  if(!PAY_LABEL[k])return "";
+  return `<span class="badge pay-${PAY_CLASS[k]}">${PAY_LABEL[k].toLowerCase()}</span>`;
+}
+function renderPaySplitTill(el,list){
+  const b=payBreak(list);
+  let html=`
+    <div class="ps"><div class="lab">Gotovina</div><div class="v cash">${eur(b.gotovina)}</div></div>
+    <div class="ps"><div class="lab">Kartica</div><div class="v card">${eur(b.kartica)}</div></div>
+    <div class="ps"><div class="lab">Bon</div><div class="v bon">${eur(b.bon)}</div></div>`;
+  if(b.neznano>0.001){
+    html+=`<div class="ps"><div class="lab">Neznano</div><div class="v unk">${eur(b.neznano)}</div></div>`;
+    el.style.gridTemplateColumns="repeat(4,1fr)";
+  }else{
+    el.style.gridTemplateColumns="repeat(3,1fr)";
+  }
+  el.innerHTML=html;
+}
+function payRows(list){
+  const b=payBreak(list);
+  const total=b.gotovina+b.kartica+b.bon+b.neznano;
+  const pct=x=>total?Math.round(x/total*100):0;
+  let rows=[
+    ["Gotovina",b.gotovina,"var(--green)"],
+    ["Kartica",b.kartica,"var(--steel)"],
+    ["Bon",b.bon,"var(--brass-bright)"]
+  ];
+  if(b.neznano>0.001)rows.push(["Neznano",b.neznano,"var(--muted)"]);
+  return rows.map(([name,val,col])=>`
+    <div class="bar-row"><span class="bar-name">${name}</span>
+      <span class="bar-val" style="color:${col}">${eur(val)} · ${pct(val)}%</span></div>`).join("");
+}
+
 /* ---------- toast ---------- */
 let toastT;
 function toast(msg){
@@ -525,6 +597,7 @@ function saveEntry(){
   const price=round2(document.getElementById("priceInp").value);
   const datum=document.getElementById("entryDate").value||todayISO();
   const opomba=document.getElementById("noteInp").value.trim();
+  const placilo=document.getElementById("paySel").value;
   if(!name){ toast("Vpiši ime stranke"); return; }
   if(!item){ toast("Izberi storitev"); return; }
   if(isNaN(price)||price<0){ toast("Preveri ceno"); return; }
@@ -534,7 +607,7 @@ function saveEntry(){
     datum, stranka:name,
     storitevIme:item.ime, tip:item.tip,
     cena:price, delezProcent:delezP, mojDelez:round2(price*delezP/100),
-    opomba
+    placilo, opomba
   };
   if(editingId){
     const i=state.vnosi.findIndex(v=>v.id===editingId);
@@ -556,6 +629,7 @@ function resetForm(){
   document.getElementById("cancelEdit").style.display="none";
   document.getElementById("clientName").value="";
   document.getElementById("noteInp").value="";
+  document.getElementById("paySel").value="gotovina";
   document.getElementById("returnHint").textContent="";
   syncPriceFromService();
 }
@@ -568,6 +642,7 @@ function editEntry(id){
   document.getElementById("clientName").value=v.stranka;
   document.getElementById("entryDate").value=v.datum;
   document.getElementById("noteInp").value=v.opomba||"";
+  document.getElementById("paySel").value=v.placilo||"gotovina";
   const match=state.cenik.find(c=>c.id && c.ime===v.storitevIme && c.aktiven!==false);
   if(match){document.getElementById("serviceSel").value=match.id;}
   document.getElementById("priceInp").value=v.cena;
@@ -595,12 +670,13 @@ function renderDay(){
   document.getElementById("dayShare").textContent=eur(share);
   document.getElementById("dayCount").textContent=strank;
   document.getElementById("dayLogCount").textContent=list.length+(list.length===1?" vnos":" vnosov");
+  renderPaySplitTill(document.getElementById("daySplit"),list);
   const tb=document.querySelector("#dayTable tbody");
   if(!list.length){ tb.innerHTML=`<tr><td colspan="5" class="empty">Še ni vnosov za ta dan. Dodaj prvo stranko zgoraj.</td></tr>`; return; }
   tb.innerHTML=list.map(v=>`
     <tr>
       <td>${esc(v.stranka)}${v.opomba?`<div style="font-size:12px;color:var(--faint)">${esc(v.opomba)}</div>`:""}</td>
-      <td>${esc(v.storitevIme)} ${v.tip==="produkt"?'<span class="badge prod">produkt</span>':""}</td>
+      <td>${esc(v.storitevIme)} ${v.tip==="produkt"?'<span class="badge prod">produkt</span>':""} ${payBadge(v)}</td>
       <td class="money">${eur(v.cena)}</td>
       <td class="share">${eur(v.mojDelez)}</td>
       <td style="text-align:right;white-space:nowrap">
@@ -645,6 +721,9 @@ function renderMonth(){
       <div class="bar-track"><div class="bar-fill" style="width:${Math.round(d.n/maxN*100)}%"></div></div>
     </div>`).join("") : `<div class="empty">Ni podatkov za ta mesec.</div>`;
 
+  // po plačilu
+  document.getElementById("mByPay").innerHTML = list.length? payRows(list) : `<div class="empty">Ni podatkov za ta mesec.</div>`;
+
   // po dnevih
   const days={};
   list.forEach(v=>{ if(!days[v.datum])days[v.datum]={n:0,sum:0,sh:0}; if(v.tip==="storitev")days[v.datum].n++; days[v.datum].sum+=v.cena; days[v.datum].sh+=v.mojDelez; });
@@ -683,6 +762,9 @@ function renderTotal(){
     <div class="bar-row"><span class="bar-name">Povprečna storitev</span><span class="bar-val">${eur(avg)}</span></div>
     <div class="bar-row"><span class="bar-name">Obiskov na stranko</span><span class="bar-val">${visitsPerClient.toFixed(1)}</span></div>
     <div class="bar-row"><span class="bar-name">Promet od produktov</span><span class="bar-val">${eur(prodPromet)}</span></div>`;
+
+  // po plačilu
+  document.getElementById("tByPay").innerHTML = list.length? payRows(list) : `<div class="empty">Še ni podatkov.</div>`;
 
   // po mesecih
   const mo={};
@@ -803,9 +885,9 @@ function exportJson(){
   toast("Kopija izvožena");
 }
 function exportCsv(){
-  const head=["Datum","Stranka","Storitev","Vrsta","Cena","Delez %","Moj delez","Opomba"];
+  const head=["Datum","Stranka","Storitev","Vrsta","Placilo","Cena","Delez %","Moj delez","Opomba"];
   const rows=state.vnosi.slice().sort((a,b)=>a.datum.localeCompare(b.datum)).map(v=>[
-    v.datum, v.stranka, v.storitevIme, v.tip,
+    v.datum, v.stranka, v.storitevIme, v.tip, (PAY_LABEL[v.placilo]||""),
     String(v.cena).replace(".",","), String(v.delezProcent).replace(".",","), String(v.mojDelez).replace(".",","),
     (v.opomba||"")
   ].map(csvCell).join(";"));
