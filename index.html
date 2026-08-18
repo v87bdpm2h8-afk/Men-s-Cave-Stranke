@@ -85,6 +85,8 @@
   .stat.money .val{color:var(--brass-bright)}
   .stat.share .val{color:var(--steel)}
   .stat.count .val{color:var(--ink)}
+  .stat .sub{font-family:Inter,sans-serif;font-size:11px;color:var(--muted);margin-top:5px;font-variant-numeric:tabular-nums;letter-spacing:0;text-transform:none}
+  .stat .sub .np{color:var(--green)}
   @media(max-width:520px){.stat .val{font-size:24px}}
   .till-split{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)}
   .till-split .ps .lab{font-family:Oswald,sans-serif;letter-spacing:.14em;text-transform:uppercase;font-size:10px;color:var(--faint);margin-bottom:3px}
@@ -194,7 +196,7 @@
       </div>
       <div class="till-grid">
         <div class="stat money"><div class="lab">Promet</div><div class="val" id="dayPromet">0,00 €</div></div>
-        <div class="stat share"><div class="lab">Moj delež</div><div class="val" id="dayShare">0,00 €</div></div>
+        <div class="stat share"><div class="lab">Moj zaslužek</div><div class="val" id="dayShare">0,00 €</div><div class="sub" id="dayShareSub"></div></div>
         <div class="stat count"><div class="lab">Strank</div><div class="val" id="dayCount">0</div></div>
       </div>
       <div class="till-split" id="daySplit"></div>
@@ -232,9 +234,13 @@
           </select>
         </div>
         <div class="field">
-          <label>Opomba (neobvezno)</label>
-          <input type="text" id="noteInp" placeholder="npr. prišel prek priporočila">
+          <label>Napitnina (€) — 100 % tvoja</label>
+          <input type="number" id="tipInp" step="0.01" min="0" inputmode="decimal" placeholder="0,00">
         </div>
+      </div>
+      <div class="field">
+        <label>Opomba (neobvezno)</label>
+        <input type="text" id="noteInp" placeholder="npr. prišel prek priporočila">
       </div>
       <div class="row-flex">
         <button class="btn primary" id="saveBtn" style="flex:1">Dodaj vnos</button>
@@ -266,7 +272,7 @@
       <div class="till-top"><span class="till-date" id="monthLabel">—</span></div>
       <div class="till-grid">
         <div class="stat money"><div class="lab">Promet</div><div class="val" id="mPromet">0,00 €</div></div>
-        <div class="stat share"><div class="lab">Moj delež</div><div class="val" id="mShare">0,00 €</div></div>
+        <div class="stat share"><div class="lab">Moj zaslužek</div><div class="val" id="mShare">0,00 €</div><div class="sub" id="mShareSub"></div></div>
         <div class="stat count"><div class="lab">Strank</div><div class="val" id="mCount">0</div></div>
       </div>
     </div>
@@ -288,7 +294,7 @@
       <h2>Po dnevih</h2>
       <div class="tbl-scroll">
         <table id="mDayTable">
-          <thead><tr><th>Dan</th><th class="num">Strank</th><th class="num">Promet</th><th class="num">Moj delež</th></tr></thead>
+          <thead><tr><th>Dan</th><th class="num">Strank</th><th class="num">Promet</th><th class="num">Moj zaslužek</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
@@ -301,7 +307,7 @@
       <div class="till-top"><span class="till-date">Od začetka</span></div>
       <div class="till-grid">
         <div class="stat money"><div class="lab">Skupni promet</div><div class="val" id="tPromet">0,00 €</div></div>
-        <div class="stat share"><div class="lab">Moj delež</div><div class="val" id="tShare">0,00 €</div></div>
+        <div class="stat share"><div class="lab">Moj zaslužek</div><div class="val" id="tShare">0,00 €</div><div class="sub" id="tShareSub"></div></div>
         <div class="stat count"><div class="lab">Strank</div><div class="val" id="tCount">0</div></div>
       </div>
     </div>
@@ -598,15 +604,18 @@ function saveEntry(){
   const datum=document.getElementById("entryDate").value||todayISO();
   const opomba=document.getElementById("noteInp").value.trim();
   const placilo=document.getElementById("paySel").value;
+  const napitnina=round2(document.getElementById("tipInp").value)||0;
   if(!name){ toast("Vpiši ime stranke"); return; }
   if(!item){ toast("Izberi storitev"); return; }
   if(isNaN(price)||price<0){ toast("Preveri ceno"); return; }
+  if(napitnina<0){ toast("Napitnina ne more biti negativna"); return; }
   const delezP=Number(item.delez)||0;
   const rec={
     id: editingId||uid(),
     datum, stranka:name,
     storitevIme:item.ime, tip:item.tip,
     cena:price, delezProcent:delezP, mojDelez:round2(price*delezP/100),
+    napitnina,
     placilo, opomba
   };
   if(editingId){
@@ -630,6 +639,7 @@ function resetForm(){
   document.getElementById("clientName").value="";
   document.getElementById("noteInp").value="";
   document.getElementById("paySel").value="gotovina";
+  document.getElementById("tipInp").value="";
   document.getElementById("returnHint").textContent="";
   syncPriceFromService();
 }
@@ -643,6 +653,7 @@ function editEntry(id){
   document.getElementById("entryDate").value=v.datum;
   document.getElementById("noteInp").value=v.opomba||"";
   document.getElementById("paySel").value=v.placilo||"gotovina";
+  document.getElementById("tipInp").value=v.napitnina?v.napitnina:"";
   const match=state.cenik.find(c=>c.id && c.ime===v.storitevIme && c.aktiven!==false);
   if(match){document.getElementById("serviceSel").value=match.id;}
   document.getElementById("priceInp").value=v.cena;
@@ -665,9 +676,12 @@ function renderDay(){
   const list=state.vnosi.filter(v=>v.datum===datum).sort((a,b)=>b.id.localeCompare(a.id));
   const promet=list.reduce((s,v)=>s+v.cena,0);
   const share=list.reduce((s,v)=>s+v.mojDelez,0);
+  const tips=list.reduce((s,v)=>s+(v.napitnina||0),0);
+  const zasluzek=round2(share+tips);
   const strank=list.filter(v=>v.tip==="storitev").length;
   document.getElementById("dayPromet").textContent=eur(promet);
-  document.getElementById("dayShare").textContent=eur(share);
+  document.getElementById("dayShare").textContent=eur(zasluzek);
+  document.getElementById("dayShareSub").innerHTML = tips>0 ? `${eur(share)} delež <span class="np">+ ${eur(tips)} napitnine</span>` : "";
   document.getElementById("dayCount").textContent=strank;
   document.getElementById("dayLogCount").textContent=list.length+(list.length===1?" vnos":" vnosov");
   renderPaySplitTill(document.getElementById("daySplit"),list);
@@ -678,7 +692,7 @@ function renderDay(){
       <td>${esc(v.stranka)}${v.opomba?`<div style="font-size:12px;color:var(--faint)">${esc(v.opomba)}</div>`:""}</td>
       <td>${esc(v.storitevIme)} ${v.tip==="produkt"?'<span class="badge prod">produkt</span>':""} ${payBadge(v)}</td>
       <td class="money">${eur(v.cena)}</td>
-      <td class="share">${eur(v.mojDelez)}</td>
+      <td class="share">${eur(v.mojDelez)}${v.napitnina>0?`<div style="font-size:11px;color:var(--green)">+ ${eur(v.napitnina)} np.</div>`:""}</td>
       <td style="text-align:right;white-space:nowrap">
         <span class="link" onclick="editEntry('${v.id}')">uredi</span>
         <span class="del-x" onclick="deleteEntry('${v.id}')">✕</span>
@@ -696,9 +710,12 @@ function renderMonth(){
   const list=state.vnosi.filter(v=>v.datum.startsWith(m));
   const promet=list.reduce((s,v)=>s+v.cena,0);
   const share=list.reduce((s,v)=>s+v.mojDelez,0);
+  const tips=list.reduce((s,v)=>s+(v.napitnina||0),0);
+  const zasluzek=round2(share+tips);
   const stor=list.filter(v=>v.tip==="storitev");
   document.getElementById("mPromet").textContent=eur(promet);
-  document.getElementById("mShare").textContent=eur(share);
+  document.getElementById("mShare").textContent=eur(zasluzek);
+  document.getElementById("mShareSub").innerHTML = tips>0 ? `${eur(share)} delež <span class="np">+ ${eur(tips)} napitnine</span>` : "";
   document.getElementById("mCount").textContent=stor.length;
 
   const uniq=new Set(stor.map(v=>normName(v.stranka))).size;
@@ -709,7 +726,9 @@ function renderMonth(){
     <div class="bar-row"><span class="bar-name">Različnih strank</span><span class="bar-val">${uniq}</span></div>
     <div class="bar-row"><span class="bar-name">Povprečna storitev</span><span class="bar-val">${eur(avg)}</span></div>
     <div class="bar-row"><span class="bar-name">Promet od produktov</span><span class="bar-val">${eur(prodPromet)}</span></div>
-    <div class="bar-row"><span class="bar-name">Moj delež</span><span class="bar-val" style="color:var(--steel)">${eur(share)}</span></div>`;
+    <div class="bar-row"><span class="bar-name">Moj delež (50/50)</span><span class="bar-val" style="color:var(--steel)">${eur(share)}</span></div>
+    <div class="bar-row"><span class="bar-name">Napitnine</span><span class="bar-val" style="color:var(--green)">${eur(tips)}</span></div>
+    <div class="bar-row"><span class="bar-name">Moj zaslužek skupaj</span><span class="bar-val" style="color:var(--brass-bright)">${eur(zasluzek)}</span></div>`;
 
   // po storitvah
   const grp={};
@@ -726,7 +745,7 @@ function renderMonth(){
 
   // po dnevih
   const days={};
-  list.forEach(v=>{ if(!days[v.datum])days[v.datum]={n:0,sum:0,sh:0}; if(v.tip==="storitev")days[v.datum].n++; days[v.datum].sum+=v.cena; days[v.datum].sh+=v.mojDelez; });
+  list.forEach(v=>{ if(!days[v.datum])days[v.datum]={n:0,sum:0,sh:0}; if(v.tip==="storitev")days[v.datum].n++; days[v.datum].sum+=v.cena; days[v.datum].sh+=v.mojDelez+(v.napitnina||0); });
   const dayRows=Object.entries(days).sort((a,b)=>b[0].localeCompare(a[0]));
   const tb=document.querySelector("#mDayTable tbody");
   tb.innerHTML = dayRows.length? dayRows.map(([d,x])=>`
@@ -739,9 +758,12 @@ function renderTotal(){
   const list=state.vnosi;
   const promet=list.reduce((s,v)=>s+v.cena,0);
   const share=list.reduce((s,v)=>s+v.mojDelez,0);
+  const tips=list.reduce((s,v)=>s+(v.napitnina||0),0);
+  const zasluzek=round2(share+tips);
   const stor=list.filter(v=>v.tip==="storitev");
   document.getElementById("tPromet").textContent=eur(promet);
-  document.getElementById("tShare").textContent=eur(share);
+  document.getElementById("tShare").textContent=eur(zasluzek);
+  document.getElementById("tShareSub").innerHTML = tips>0 ? `${eur(share)} delež <span class="np">+ ${eur(tips)} napitnine</span>` : "";
   document.getElementById("tCount").textContent=stor.length;
 
   // stranke
@@ -761,14 +783,15 @@ function renderTotal(){
   document.getElementById("tAvg").innerHTML=`
     <div class="bar-row"><span class="bar-name">Povprečna storitev</span><span class="bar-val">${eur(avg)}</span></div>
     <div class="bar-row"><span class="bar-name">Obiskov na stranko</span><span class="bar-val">${visitsPerClient.toFixed(1)}</span></div>
-    <div class="bar-row"><span class="bar-name">Promet od produktov</span><span class="bar-val">${eur(prodPromet)}</span></div>`;
+    <div class="bar-row"><span class="bar-name">Promet od produktov</span><span class="bar-val">${eur(prodPromet)}</span></div>
+    <div class="bar-row"><span class="bar-name">Napitnine skupaj</span><span class="bar-val" style="color:var(--green)">${eur(tips)}</span></div>`;
 
   // po plačilu
   document.getElementById("tByPay").innerHTML = list.length? payRows(list) : `<div class="empty">Še ni podatkov.</div>`;
 
   // po mesecih
   const mo={};
-  list.forEach(v=>{ const k=v.datum.slice(0,7); if(!mo[k])mo[k]={sum:0,sh:0}; mo[k].sum+=v.cena; mo[k].sh+=v.mojDelez; });
+  list.forEach(v=>{ const k=v.datum.slice(0,7); if(!mo[k])mo[k]={sum:0,sh:0}; mo[k].sum+=v.cena; mo[k].sh+=v.mojDelez+(v.napitnina||0); });
   const rows=Object.entries(mo).sort((a,b)=>a[0].localeCompare(b[0]));
   const maxSum=rows.length?Math.max(...rows.map(r=>r[1].sum)):1;
   document.getElementById("tByMonth").innerHTML = rows.length? rows.map(([k,d])=>{
@@ -885,10 +908,11 @@ function exportJson(){
   toast("Kopija izvožena");
 }
 function exportCsv(){
-  const head=["Datum","Stranka","Storitev","Vrsta","Placilo","Cena","Delez %","Moj delez","Opomba"];
+  const head=["Datum","Stranka","Storitev","Vrsta","Placilo","Cena","Delez %","Moj delez","Napitnina","Moj zasluzek","Opomba"];
   const rows=state.vnosi.slice().sort((a,b)=>a.datum.localeCompare(b.datum)).map(v=>[
     v.datum, v.stranka, v.storitevIme, v.tip, (PAY_LABEL[v.placilo]||""),
     String(v.cena).replace(".",","), String(v.delezProcent).replace(".",","), String(v.mojDelez).replace(".",","),
+    String(v.napitnina||0).replace(".",","), String(round2(v.mojDelez+(v.napitnina||0))).replace(".",","),
     (v.opomba||"")
   ].map(csvCell).join(";"));
   const csv="\uFEFF"+head.join(";")+"\n"+rows.join("\n");
@@ -935,6 +959,7 @@ document.getElementById("importFile").addEventListener("change",e=>{ if(e.target
 document.getElementById("resetAll").addEventListener("click",resetAll);
 document.getElementById("clientName").addEventListener("keydown",e=>{ if(e.key==="Enter"){e.preventDefault();document.getElementById("serviceSel").focus();} });
 document.getElementById("noteInp").addEventListener("keydown",e=>{ if(e.key==="Enter"){e.preventDefault();saveEntry();} });
+document.getElementById("tipInp").addEventListener("keydown",e=>{ if(e.key==="Enter"){e.preventDefault();saveEntry();} });
 
 /* ---------- init ---------- */
 load();
