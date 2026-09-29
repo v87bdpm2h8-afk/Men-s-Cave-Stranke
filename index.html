@@ -195,7 +195,7 @@
         <input type="date" id="entryDate" style="width:auto;padding:7px 10px;font-size:13px">
       </div>
       <div class="till-grid">
-        <div class="stat money"><div class="lab">Promet</div><div class="val" id="dayPromet">0,00 €</div></div>
+        <div class="stat money"><div class="lab">Promet</div><div class="val" id="dayPromet">0,00 €</div><div class="sub" id="dayPrometSub"></div></div>
         <div class="stat share"><div class="lab">Moj zaslužek</div><div class="val" id="dayShare">0,00 €</div><div class="sub" id="dayShareSub"></div></div>
         <div class="stat count"><div class="lab">Strank</div><div class="val" id="dayCount">0</div></div>
       </div>
@@ -271,7 +271,7 @@
     <div class="till">
       <div class="till-top"><span class="till-date" id="monthLabel">—</span></div>
       <div class="till-grid">
-        <div class="stat money"><div class="lab">Promet</div><div class="val" id="mPromet">0,00 €</div></div>
+        <div class="stat money"><div class="lab">Promet</div><div class="val" id="mPromet">0,00 €</div><div class="sub" id="mPrometSub"></div></div>
         <div class="stat share"><div class="lab">Moj zaslužek</div><div class="val" id="mShare">0,00 €</div><div class="sub" id="mShareSub"></div></div>
         <div class="stat count"><div class="lab">Strank</div><div class="val" id="mCount">0</div></div>
       </div>
@@ -306,7 +306,7 @@
     <div class="till">
       <div class="till-top"><span class="till-date">Od začetka</span></div>
       <div class="till-grid">
-        <div class="stat money"><div class="lab">Skupni promet</div><div class="val" id="tPromet">0,00 €</div></div>
+        <div class="stat money"><div class="lab">Skupni promet</div><div class="val" id="tPromet">0,00 €</div><div class="sub" id="tPrometSub"></div></div>
         <div class="stat share"><div class="lab">Moj zaslužek</div><div class="val" id="tShare">0,00 €</div><div class="sub" id="tShareSub"></div></div>
         <div class="stat count"><div class="lab">Strank</div><div class="val" id="tCount">0</div></div>
       </div>
@@ -419,14 +419,14 @@ const DEFAULT_CENIK = [
   {ime:"Hitri komplet (striženje + oblikovanje brade)", cena:25, tip:"storitev", delez:50},
   {ime:"Moško daljše striženje", cena:25, tip:"storitev", delez:50},
   {ime:"Klasično striženje / buzz cut", cena:15, tip:"storitev", delez:50},
-  {ime:"Extra hold clay", cena:19, tip:"produkt", delez:50},
-  {ime:"I want body texture sprey", cena:19, tip:"produkt", delez:50},
-  {ime:"Strong hold styling paste 85g", cena:19, tip:"produkt", delez:50},
-  {ime:"Texture powder 30g", cena:15, tip:"produkt", delez:50},
-  {ime:"Gentle clean balancing shampo", cena:19, tip:"produkt", delez:50},
-  {ime:"Gentle clean balancing shampo 960ml", cena:25.5, tip:"produkt", delez:50},
-  {ime:"Deep clean shampoo 300ml", cena:19, tip:"produkt", delez:50},
-  {ime:"Deep clean shampoo", cena:19.1, tip:"produkt", delez:50}
+  {ime:"Extra hold clay", cena:19, tip:"produkt", delez:10},
+  {ime:"I want body texture sprey", cena:19, tip:"produkt", delez:10},
+  {ime:"Strong hold styling paste 85g", cena:19, tip:"produkt", delez:10},
+  {ime:"Texture powder 30g", cena:15, tip:"produkt", delez:10},
+  {ime:"Gentle clean balancing shampo", cena:19, tip:"produkt", delez:10},
+  {ime:"Gentle clean balancing shampo 960ml", cena:25.5, tip:"produkt", delez:10},
+  {ime:"Deep clean shampoo 300ml", cena:19, tip:"produkt", delez:10},
+  {ime:"Deep clean shampoo", cena:19.1, tip:"produkt", delez:10}
 ];
 
 /* ---------- stanje ---------- */
@@ -448,10 +448,18 @@ function load(){
       const p = JSON.parse(raw);
       state.cenik = Array.isArray(p.cenik)?p.cenik:[];
       state.vnosi = Array.isArray(p.vnosi)?p.vnosi:[];
+      state.migProd10 = !!p.migProd10;
     }
   }catch(e){ console.warn("Napaka pri branju:",e); }
   if(!state.cenik.length){
     state.cenik = DEFAULT_CENIK.map(c=>({id:uid(),aktiven:true,...c}));
+    state.migProd10 = true;
+    save();
+  } else if(!state.migProd10){
+    // enkratni popravek: produkti prinesejo 10 %, ne 50 % (velja tudi za nazaj)
+    state.cenik.forEach(c=>{ if(c.tip==="produkt" && Number(c.delez)===50) c.delez=10; });
+    state.vnosi.forEach(v=>{ if(v.tip==="produkt" && Number(v.delezProcent)===50){ v.delezProcent=10; v.mojDelez=round2(v.cena*10/100); } });
+    state.migProd10 = true;
     save();
   }
 }
@@ -674,12 +682,14 @@ function renderDay(){
   document.getElementById("tillDate").textContent=fmtDate(datum);
   document.getElementById("dayLogTitle").textContent="Vnosi — "+fmtDateShort(datum);
   const list=state.vnosi.filter(v=>v.datum===datum).sort((a,b)=>b.id.localeCompare(a.id));
-  const promet=list.reduce((s,v)=>s+v.cena,0);
+  const promet=list.filter(v=>v.tip==="storitev").reduce((s,v)=>s+v.cena,0);
+  const prometProd=list.filter(v=>v.tip==="produkt").reduce((s,v)=>s+v.cena,0);
   const share=list.reduce((s,v)=>s+v.mojDelez,0);
   const tips=list.reduce((s,v)=>s+(v.napitnina||0),0);
   const zasluzek=round2(share+tips);
   const strank=list.filter(v=>v.tip==="storitev").length;
   document.getElementById("dayPromet").textContent=eur(promet);
+  document.getElementById("dayPrometSub").innerHTML = prometProd>0 ? `+ ${eur(prometProd)} produkti` : "";
   document.getElementById("dayShare").textContent=eur(zasluzek);
   document.getElementById("dayShareSub").innerHTML = tips>0 ? `${eur(share)} delež <span class="np">+ ${eur(tips)} napitnine</span>` : "";
   document.getElementById("dayCount").textContent=strank;
@@ -708,25 +718,29 @@ function renderMonth(){
   const [y,mo]=m.split("-");
   document.getElementById("monthLabel").textContent=MESL[Number(mo)-1]+" "+y;
   const list=state.vnosi.filter(v=>v.datum.startsWith(m));
-  const promet=list.reduce((s,v)=>s+v.cena,0);
+  const promet=list.filter(v=>v.tip==="storitev").reduce((s,v)=>s+v.cena,0);
+  const prodPromet=list.filter(v=>v.tip==="produkt").reduce((s,v)=>s+v.cena,0);
   const share=list.reduce((s,v)=>s+v.mojDelez,0);
   const tips=list.reduce((s,v)=>s+(v.napitnina||0),0);
   const zasluzek=round2(share+tips);
   const stor=list.filter(v=>v.tip==="storitev");
   document.getElementById("mPromet").textContent=eur(promet);
+  document.getElementById("mPrometSub").innerHTML = prodPromet>0 ? `+ ${eur(prodPromet)} produkti` : "";
   document.getElementById("mShare").textContent=eur(zasluzek);
   document.getElementById("mShareSub").innerHTML = tips>0 ? `${eur(share)} delež <span class="np">+ ${eur(tips)} napitnine</span>` : "";
   document.getElementById("mCount").textContent=stor.length;
 
   const uniq=new Set(stor.map(v=>normName(v.stranka))).size;
   const avg=stor.length?promet/stor.length:0;
-  const prodPromet=list.filter(v=>v.tip==="produkt").reduce((s,v)=>s+v.cena,0);
+  const shareStor=list.filter(v=>v.tip==="storitev").reduce((s,v)=>s+v.mojDelez,0);
+  const shareProd=list.filter(v=>v.tip==="produkt").reduce((s,v)=>s+v.mojDelez,0);
   document.getElementById("mSummary").innerHTML=`
     <div class="bar-row"><span class="bar-name">Storitve (strank)</span><span class="bar-val">${stor.length}</span></div>
     <div class="bar-row"><span class="bar-name">Različnih strank</span><span class="bar-val">${uniq}</span></div>
     <div class="bar-row"><span class="bar-name">Povprečna storitev</span><span class="bar-val">${eur(avg)}</span></div>
     <div class="bar-row"><span class="bar-name">Promet od produktov</span><span class="bar-val">${eur(prodPromet)}</span></div>
-    <div class="bar-row"><span class="bar-name">Moj delež (50/50)</span><span class="bar-val" style="color:var(--steel)">${eur(share)}</span></div>
+    <div class="bar-row"><span class="bar-name">Delež od striženja (50 %)</span><span class="bar-val" style="color:var(--steel)">${eur(shareStor)}</span></div>
+    <div class="bar-row"><span class="bar-name">Delež od produktov (10 %)</span><span class="bar-val" style="color:var(--steel)">${eur(shareProd)}</span></div>
     <div class="bar-row"><span class="bar-name">Napitnine</span><span class="bar-val" style="color:var(--green)">${eur(tips)}</span></div>
     <div class="bar-row"><span class="bar-name">Moj zaslužek skupaj</span><span class="bar-val" style="color:var(--brass-bright)">${eur(zasluzek)}</span></div>`;
 
@@ -745,7 +759,7 @@ function renderMonth(){
 
   // po dnevih
   const days={};
-  list.forEach(v=>{ if(!days[v.datum])days[v.datum]={n:0,sum:0,sh:0}; if(v.tip==="storitev")days[v.datum].n++; days[v.datum].sum+=v.cena; days[v.datum].sh+=v.mojDelez+(v.napitnina||0); });
+  list.forEach(v=>{ if(!days[v.datum])days[v.datum]={n:0,sum:0,sh:0}; if(v.tip==="storitev"){days[v.datum].n++; days[v.datum].sum+=v.cena;} days[v.datum].sh+=v.mojDelez+(v.napitnina||0); });
   const dayRows=Object.entries(days).sort((a,b)=>b[0].localeCompare(a[0]));
   const tb=document.querySelector("#mDayTable tbody");
   tb.innerHTML = dayRows.length? dayRows.map(([d,x])=>`
@@ -756,12 +770,14 @@ function renderMonth(){
 /* ---------- SKUPNO ---------- */
 function renderTotal(){
   const list=state.vnosi;
-  const promet=list.reduce((s,v)=>s+v.cena,0);
+  const promet=list.filter(v=>v.tip==="storitev").reduce((s,v)=>s+v.cena,0);
+  const prodPromet=list.filter(v=>v.tip==="produkt").reduce((s,v)=>s+v.cena,0);
   const share=list.reduce((s,v)=>s+v.mojDelez,0);
   const tips=list.reduce((s,v)=>s+(v.napitnina||0),0);
   const zasluzek=round2(share+tips);
   const stor=list.filter(v=>v.tip==="storitev");
   document.getElementById("tPromet").textContent=eur(promet);
+  document.getElementById("tPrometSub").innerHTML = prodPromet>0 ? `+ ${eur(prodPromet)} produkti` : "";
   document.getElementById("tShare").textContent=eur(zasluzek);
   document.getElementById("tShareSub").innerHTML = tips>0 ? `${eur(share)} delež <span class="np">+ ${eur(tips)} napitnine</span>` : "";
   document.getElementById("tCount").textContent=stor.length;
@@ -779,11 +795,14 @@ function renderTotal(){
 
   const avg=stor.length?promet/stor.length:0;
   const visitsPerClient=uniq?(stor.length/uniq):0;
-  const prodPromet=list.filter(v=>v.tip==="produkt").reduce((s,v)=>s+v.cena,0);
+  const shareStor=stor.reduce((s,v)=>s+v.mojDelez,0);
+  const shareProd=list.filter(v=>v.tip==="produkt").reduce((s,v)=>s+v.mojDelez,0);
   document.getElementById("tAvg").innerHTML=`
     <div class="bar-row"><span class="bar-name">Povprečna storitev</span><span class="bar-val">${eur(avg)}</span></div>
     <div class="bar-row"><span class="bar-name">Obiskov na stranko</span><span class="bar-val">${visitsPerClient.toFixed(1)}</span></div>
     <div class="bar-row"><span class="bar-name">Promet od produktov</span><span class="bar-val">${eur(prodPromet)}</span></div>
+    <div class="bar-row"><span class="bar-name">Delež od striženja (50 %)</span><span class="bar-val" style="color:var(--steel)">${eur(shareStor)}</span></div>
+    <div class="bar-row"><span class="bar-name">Delež od produktov (10 %)</span><span class="bar-val" style="color:var(--steel)">${eur(shareProd)}</span></div>
     <div class="bar-row"><span class="bar-name">Napitnine skupaj</span><span class="bar-val" style="color:var(--green)">${eur(tips)}</span></div>`;
 
   // po plačilu
@@ -791,7 +810,7 @@ function renderTotal(){
 
   // po mesecih
   const mo={};
-  list.forEach(v=>{ const k=v.datum.slice(0,7); if(!mo[k])mo[k]={sum:0,sh:0}; mo[k].sum+=v.cena; mo[k].sh+=v.mojDelez+(v.napitnina||0); });
+  list.forEach(v=>{ const k=v.datum.slice(0,7); if(!mo[k])mo[k]={sum:0,sh:0}; if(v.tip==="storitev")mo[k].sum+=v.cena; mo[k].sh+=v.mojDelez+(v.napitnina||0); });
   const rows=Object.entries(mo).sort((a,b)=>a[0].localeCompare(b[0]));
   const maxSum=rows.length?Math.max(...rows.map(r=>r[1].sum)):1;
   document.getElementById("tByMonth").innerHTML = rows.length? rows.map(([k,d])=>{
@@ -937,7 +956,7 @@ function importJson(file){
 function resetAll(){
   if(!confirm("Res izbrišem VSE vnose in ponastavim cenik?"))return;
   if(!confirm("Zadnje opozorilo — tega ni mogoče razveljaviti. Nadaljujem?"))return;
-  state={cenik:DEFAULT_CENIK.map(c=>({id:uid(),aktiven:true,...c})),vnosi:[]};
+  state={cenik:DEFAULT_CENIK.map(c=>({id:uid(),aktiven:true,...c})),vnosi:[],migProd10:true};
   save(); fillServiceSelect(); renderDay(); renderData(); refreshClientList();
   toast("Vse ponastavljeno");
 }
@@ -952,6 +971,7 @@ document.getElementById("cancelEdit").addEventListener("click",resetForm);
 document.getElementById("monthPick").addEventListener("change",renderMonth);
 document.getElementById("clientSearch").addEventListener("input",renderClients);
 document.getElementById("addCenikBtn").addEventListener("click",addCenik);
+document.getElementById("ncType").addEventListener("change",e=>{ document.getElementById("ncShare").value = e.target.value==="produkt" ? 10 : 50; });
 document.getElementById("exportJson").addEventListener("click",exportJson);
 document.getElementById("exportCsv").addEventListener("click",exportCsv);
 document.getElementById("importJsonBtn").addEventListener("click",()=>document.getElementById("importFile").click());
